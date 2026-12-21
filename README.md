@@ -1,20 +1,87 @@
 # Merge
 
-Merge was initially intended to be a mod loader designed to load mods created in C# in the worst way possible, but now it's useful for other purposes.
+il2cpp pre-init metadata edit library. Merge runs before il2cpp finishes
+initializing, hooks metadata registration, and injects additional types,
+methods, fields, assemblies and images into the game's metadata.
+
+This branch (`dev/qpm2`) is a QPM v2 / qpm2 (QPM.CLI) port on top of the
+`il2cpp_v31` branch, bumped to `libil2cpp` v39, `beatsaber-hook` v10,
+`paper2_scotland2` 4.x, `flamingo` 1.3 and `capstone` 5.x.
 
 ## Usage
 
-This library is released to [QPM](https://github.com/sc2ad/QuestPackageManager).
-Simply add and restore the dependency like so:
-
 ```bash
-qpm dependency add "merge"
-qpm restore
+qpm2 restore
+qpm2 build        # or: qpm2 s build
 ```
+
+## Declarative types: `merge_types.json`
+
+Mods can declare types **at build time** instead of calling the C++ API at
+runtime. Drop a `merge_types.json` next to your mod (or into its mod
+directory); Merge loads every manifest it finds while initializing, before
+il2cpp registers any metadata, and builds the types through `Merge::API`.
+
+This is the format [merge-macros](https://github.com/Fernthedev/merge-macros)
+emits from its Rust derive macros, but anything that produces the JSON works.
+The schema is documented in [`shared/merge-types.schema.json`](shared/merge-types.schema.json).
+
+```json
+{
+  "schemaVersion": 1,
+  "assemblyName": "MyMod",
+  "types": [
+    {
+      "namespace": "GlobalNamespace",
+      "name": "MyComponent",
+      "parent": "UnityEngine.MonoBehaviour",
+      "interfaces": ["System.IDisposable"],
+      "fields": [
+        { "name": "amount", "type": "System.Int32" },
+        { "name": "label", "type": "System.String" }
+      ],
+      "methods": [
+        {
+          "name": "GetAmount",
+          "returnType": "System.Int32",
+          "parameters": [],
+          "flags": 386,
+          "symbol": "mymod_GetAmount",
+          "overrides": "UnityEngine.Object::Finalize"
+        }
+      ]
+    }
+  ]
+}
+```
+
+Type references (`parent`, field/method types) are strings:
+
+| Syntax | Meaning |
+| --- | --- |
+| `"Ns.Name"` | an existing type, or a type declared earlier in this file |
+| `"int32"`, `"bool"`, `"float"`, `"string"`, `"void"`, ... | primitives |
+| `"T[]"` | single-dimensional array of `T` |
+| `"T*"` | pointer to `T` |
+
+`symbol` is `dlsym`'d from `codeFile` (a `.so` next to the manifest) and used
+as the method pointer; `null` produces declaration-only methods that you hook
+later. `overrides` maps the created method onto a virtual method of a parent
+or interface (v31+ `OverridesMap`).
+
+## C++ API
+
+The runtime C++ API (`shared/merge-api.h`) and its C ABI
+(`shared/merge-capi.h`) are unchanged in spirit; see the original docs below.
 
 ## Platform Support
 
-Merge is intended to be used for IL2CPP 24.5 (Unity 2019.4.21-2019.4.x) on AArch64. Functionalily on other platforms is not guaranteed. 
+Built against libil2cpp metadata v39 (Unity 2021.11+ / current Quest Beat
+Saber). The xref-driven hooks in `ModLoader::Initialize` follow the v31
+disassembly patterns and **have not been re-validated against the v39
+library** - expect to re-tune `XRefHelper` walks on device, and see
+`MetadataBuilder`'s v39 header adaptation (sections are now
+`{offset, size, count}` records).
 
 ## Example
 
@@ -29,22 +96,6 @@ void CreateExampleClass() {
 
     AssemblyIndex assembly = CreateAssembly("NewAssembly");
     ImageIndex image = CreateImage(assembly, "NewAssembly.dll");
-
-    MergeTypeDefinition newTypeDef;
-    newTypeDef.name = "NewClass";
-    newTypeDef.namespaze = "ExampleNamespace";
-    newTypeDef.parent = GetTypeDefinition(objectIdx)->byvalTypeIndex;
-    newTypeDef.attrs = 0;
-    newTypeDef.typeEnum = IL2CPP_TYPE_CLASS;
-    newTypeDef.valueType = false;
-    newTypeDef.interfaces = {};
-    std::vector<MergeTypeDefinition> types = {newTypeDef};
-    TypeDefinitionIndex newTypeIdx = CreateTypes(image, std::span(types));
+    // ... see src/Tests for full type/method/field creation
 }
 ```
-
-## License
-
-Merge is licensed under the [MIT License](./LICENSE).
-
-<sub><sub><sub>Work In Progress : )</sub></sub></sub>

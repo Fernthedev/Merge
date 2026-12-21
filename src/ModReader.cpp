@@ -1,12 +1,19 @@
 #include "ModReader.h"
 #include "Logger.h"
-#include "beatsaber-hook/shared/utils/utils-functions.h"
+#include "beatsaber-hook/utils.hpp"
+#include "scotland2/modloader.h"
 
 #include <fcntl.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 
 namespace fs = std::filesystem;
+
+fs::path ModReader::GetModsDirectory() {
+    // The directory modloader loads mods from: declarative mods are
+    // directories containing a merge_types.json sitting next to regular mods.
+    return modloader::get_modloader_source_path();
+}
 
 void *ModReader::ReadBaseMetadata() {
     fs::path path = "/sdcard/Android/data";
