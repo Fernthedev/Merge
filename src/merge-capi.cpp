@@ -2,7 +2,11 @@
 #include "merge-api.h"
 #include "vector"
 
-void merge_initialize();
+// The project builds with -fvisibility=hidden; these are the library's C
+// ABI, so they must be visible for mods to link against libmerge.so.
+#pragma GCC visibility push(default)
+
+void merge_initialize() { Merge::API::Initialize(); }
 
 TypeDefinitionIndex merge_find_type_definition_index(char *namespaze,
                                                      char *name) {
