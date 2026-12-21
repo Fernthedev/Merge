@@ -12,36 +12,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install qpm2 (QPM.CLI)
-        run: |
-          curl -fsSL -o qpm.zip https://github.com/QuestPackageManager/QPM.CLI/releases/latest/download/qpm-linux-x64-musl.zip
-          unzip qpm.zip
-          chmod +x qpm
-          sudo mv qpm /usr/local/bin/qpm2
-          qpm2 --version
-
-      - name: Restore dependencies
-        run: qpm2 restore
-
-      - name: Resolve and download NDK
-        run: |
-          NDK_PATH="$(qpm2 ndk resolve -d | tail -1)"
-          echo "ANDROID_NDK_HOME=$NDK_PATH" >> "$GITHUB_ENV"
+      - name: Set up QPM2, restore, resolve NDK, publish on success
+        uses: Fernthedev/qpm-action@v2
+        with:
+          workflow_token: ${{ secrets.GITHUB_TOKEN }}
+          publish: late
+          publish_token: ${{ secrets.QPM_PUBLISH_TOKEN }}
 
       - name: Build
         run: qpm2 s build
-
-      - name: Package qpkg
-        run: qpm2 qpkg --no-build
-
-      - name: Upload release assets
-        uses: softprops/action-gh-release@v2
-        with:
-          files: merge.qpkg
-
-      - name: Publish to registry
-        env:
-          VERSION: ${{ github.ref_name }}
-        run: |
-          qpm2 publish "https://github.com/${{ github.repository }}/releases/download/v${VERSION#v}/merge.qpkg" \
-            --token "${{ secrets.QPM_PUBLISH_TOKEN }}"
