@@ -74,3 +74,6 @@ qpm2.shared.json.backup
 # Build
 build/
 .cargo/
+
+# local qpkg output
+*.qpkg

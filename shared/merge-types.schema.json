@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://github.com/Fernthedev/Merge/blob/dev/qpm2/shared/merge-types.schema.json",
-  "title": "Merge declarative types manifest (merge_types.json)",
+  "title": "Merge declarative types manifest (any name, e.g. my-mod.json)",
   "type": "object",
   "required": ["types"],
   "properties": {

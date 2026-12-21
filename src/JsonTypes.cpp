@@ -188,13 +188,40 @@ struct ManifestLoader {
 
     TypeIndex ResolveClassOrTypedef(const std::string &namespaze,
                                     const std::string &name) {
-        TypeDefinitionIndex defIdx = Merge::API::FindTypeDefinitionIndex(
+        auto exact = Merge::API::FindTypeDefinitionIndex(
             namespaze.empty() ? "" : namespaze, name);
-        if (defIdx < 0) {
-            SAFE_ABORT("merge_types.json: type {}.{} not found in metadata",
-                       namespaze, name);
+        if (exact >= 0) {
+            return Merge::API::GetTypeDefinition(exact)->byvalTypeIndex;
         }
-        return Merge::API::GetTypeDefinition(defIdx)->byvalTypeIndex;
+        // Case-insensitive fallback. Manifests written from Rust binding
+        // paths (bs-cordl-rust and friends) spell metadata names through
+        // Rust's PascalCase mangling, which is lossy: `Monobehaviour` for
+        // `MonoBehaviour`. A misspelled type is a fatal error either way,
+        // so retrying ignoring case can only turn a crash into a hit; the
+        // first match wins if several differ only by case.
+        static const auto eqi = [](std::string_view a, std::string_view b) {
+            return a.size() == b.size() &&
+                   std::equal(a.begin(), a.end(), b.begin(),
+                              [](char x, char y) {
+                                  return std::tolower(static_cast<unsigned char>(x)) ==
+                                         std::tolower(static_cast<unsigned char>(y));
+                              });
+        };
+        auto &builder = ModLoader::metadataBuilder;
+        for (auto &def : builder.typeDefinitions) {
+            if (!eqi(&builder.string[def.nameIndex], name) ||
+                !eqi(&builder.string[def.namespaceIndex], namespaze)) {
+                continue;
+            }
+            MLogger.info(
+                "merge_types.json: resolved {}.{} case-insensitively to {}.{}",
+                namespaze, name,
+                &builder.string[def.namespaceIndex],
+                &builder.string[def.nameIndex]);
+            return def.byvalTypeIndex;
+        }
+        SAFE_ABORT("merge_types.json: type {}.{} not found in metadata",
+                   namespaze, name);
     }
 
     Il2CppMethodPointer ResolveSymbol(const std::string &symbol) {
@@ -317,7 +344,11 @@ struct ManifestLoader {
             if (m.parameters.has_value()) {
                 for (auto &p : *m.parameters) {
                     MergeParameterDefinition param;
-                    param.name = p.name.value_or("PARAM");
+                    // NOT `value_or`: it returns a temporary string the
+                    // string_view would point into; *p outlives the whole
+                    // load, and the fallback is a static literal.
+                    param.name = p.name ? std::string_view{*p.name}
+                                        : std::string_view{"PARAM"};
                     param.type = ResolveTypeRef(p.type);
                     param.attrs =
                         static_cast<uint16_t>(p.attributes.value_or(0));
@@ -391,7 +422,17 @@ bool LoadFile(const std::filesystem::path &path) {
     }
     std::stringstream ss;
     ss << file.rdbuf();
-    auto parsed = rfl::json::read<Manifest>(ss.str());
+    const std::string text = ss.str();
+    // LoadAll feeds every .json in the mods tree through here (each mod
+    // ships its own manifest, e.g. chroma.json). A file is a Merge
+    // manifest when it carries `schemaVersion`; the legacy `merge_types*`
+    // naming predates the mandatory marker and loads unconditionally.
+    // Anything else is somebody else's JSON: skipped quietly.
+    const bool legacy = path.filename().string().starts_with("merge_types");
+    if (!legacy && text.find("\"schemaVersion\"") == std::string::npos) {
+        return false;
+    }
+    auto parsed = rfl::json::read<Manifest>(text);
     if (!parsed) {
         MLogger.error("merge_types.json: error reading {}: {}", path.string(),
                       parsed.error().what());
@@ -404,6 +445,10 @@ bool LoadFile(const std::filesystem::path &path) {
 }
 
 void LoadAll() {
+    // Every .json in the mods directory (and one level down, inside mod
+    // folders) is offered to LoadFile, which accepts only Merge
+    // manifests: `schemaVersion`-marked files under any name
+    // (chroma.json, ...), or the legacy merge_types*.json naming.
     std::error_code ec;
     auto directory = ModReader::GetModsDirectory();
     for (const auto &entry :
@@ -412,9 +457,18 @@ void LoadAll() {
             return;
         }
         if (entry.is_directory()) {
-            LoadFile(entry.path() / "merge_types.json");
-        } else if (entry.path().filename().string().starts_with("merge_types") &&
-                   entry.path().extension() == ".json") {
+            std::error_code innerEc;
+            for (const auto &inner : std::filesystem::directory_iterator(
+                     entry.path(), innerEc)) {
+                if (innerEc) {
+                    break;
+                }
+                if (inner.is_regular_file() &&
+                    inner.path().extension() == ".json") {
+                    LoadFile(inner.path());
+                }
+            }
+        } else if (entry.path().extension() == ".json") {
             LoadFile(entry.path());
         }
     }

@@ -15,15 +15,22 @@ qpm2 restore
 qpm2 build        # or: qpm2 s build
 ```
 
-## Declarative types: `merge_types.json`
+## Declarative types: JSON manifests
 
 Mods can declare types **at build time** instead of calling the C++ API at
-runtime. Drop a `merge_types.json` next to your mod (or into its mod
-directory); Merge loads every manifest it finds while initializing, before
-il2cpp registers any metadata, and builds the types through `Merge::API`.
+runtime. Drop a manifest into the mods directory (or into your mod's
+subdirectory); Merge loads every manifest it finds while initializing,
+before il2cpp registers any metadata, and builds the types through
+`Merge::API`.
 
-This is the format [merge-macros](https://github.com/Fernthedev/merge-macros)
-emits from its Rust derive macros, but anything that produces the JSON works.
+**Each mod ships its own manifest file**, named however you like -
+`chroma.json`, `my-mod.json` - so mods sharing the Mods directory never
+collide. Any `*.json` carrying a `schemaVersion` field is a manifest;
+files under the legacy `merge_types*.json` name load without the marker,
+and everything else (somebody else's JSON) is skipped.
+
+This is the format [merge-rs](https://github.com/QuestPackageManager/merge-rs)
+emits from Rust (named after your crate); anything that produces the JSON works.
 The schema is documented in [`shared/merge-types.schema.json`](shared/merge-types.schema.json).
 
 ```json
