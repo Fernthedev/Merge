@@ -70,6 +70,9 @@ struct TypeDef {
     rfl::Field<"typeEnum", std::optional<std::string>> typeEnum;
     rfl::Field<"valueType", std::optional<bool>> valueType;
     rfl::Field<"sizeOffset", std::optional<int32_t>> sizeOffset;
+    // An `int32_t` dlsym'd from the codeFile and added to sizeOffset: the
+    // byte size of native-only tail fields, which only the compiler knows.
+    rfl::Field<"sizeOffsetSymbol", std::optional<std::string>> sizeOffsetSymbol;
     rfl::Field<"fields", std::optional<std::vector<FieldDef>>> fields;
     rfl::Field<"methods", std::optional<std::vector<MethodDef>>> methods;
 };
@@ -238,6 +241,20 @@ struct ManifestLoader {
         return reinterpret_cast<Il2CppMethodPointer>(ptr);
     }
 
+    /// The native tail size a type exports. Allocating less than the mod's
+    /// code writes would corrupt the GC heap, so a missing symbol aborts.
+    int32_t ResolveSizeSymbol(const std::string &symbol,
+                              std::string_view namespaze,
+                              std::string_view name) {
+        void *ptr = codeHandle ? dlsym(codeHandle, symbol.c_str()) : nullptr;
+        if (!ptr) {
+            SAFE_ABORT("merge_types.json: {}.{} needs size symbol {}, which "
+                       "the codeFile does not export",
+                       namespaze, name, symbol);
+        }
+        return *static_cast<const int32_t *>(ptr);
+    }
+
     void Load(Manifest &manifest) {
         auto version = manifest.schemaVersion.value_or(1);
         if (version != 1) {
@@ -271,6 +288,7 @@ struct ManifestLoader {
         auto &typeEnumName = t.typeEnum.value();
         auto &valueType = t.valueType.value();
         auto &sizeOffset = t.sizeOffset.value();
+        auto &sizeOffsetSymbol = t.sizeOffsetSymbol.value();
         auto &fields = t.fields.value();
         auto &methods = t.methods.value();
 
@@ -305,8 +323,12 @@ struct ManifestLoader {
         localTypes[namespaze + "." + name] =
             Merge::API::GetTypeDefinition(typeIdx)->byvalTypeIndex;
 
-        if (sizeOffset.has_value()) {
-            Merge::API::OffsetSize(typeIdx, *sizeOffset);
+        int32_t extraSize = sizeOffset.value_or(0);
+        if (sizeOffsetSymbol.has_value()) {
+            extraSize += ResolveSizeSymbol(*sizeOffsetSymbol, namespaze, name);
+        }
+        if (extraSize != 0) {
+            Merge::API::OffsetSize(typeIdx, extraSize);
         }
 
         if (fields.has_value()) {

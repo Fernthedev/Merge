@@ -46,6 +46,10 @@
           "type": "integer",
           "description": "Merge::API::OffsetSize byte offset for extra native fields"
         },
+        "sizeOffsetSymbol": {
+          "type": "string",
+          "description": "int32 symbol dlsym'd from codeFile and added to sizeOffset: the size of native-only fields, computed by the compiler. Aborts if missing."
+        },
         "fields": {
           "type": "array",
           "items": {

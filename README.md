@@ -71,6 +71,11 @@ Type references (`parent`, field/method types) are strings:
 | `"T[]"` | single-dimensional array of `T` |
 | `"T*"` | pointer to `T` |
 
+`sizeOffsetSymbol` names an `int32` that is `dlsym`'d from `codeFile` and added to
+`sizeOffset`: the byte size of native-only fields, which only the mod's compiler
+knows. merge-rs emits it for `#[merge(native)]` fields. A missing symbol
+aborts, since allocating less than the mod writes would corrupt the heap.
+
 `symbol` is `dlsym`'d from `codeFile` (a `.so` next to the manifest) and used
 as the method pointer; `null` produces declaration-only methods that you hook
 later. `overrides` maps the created method onto a virtual method of a parent
